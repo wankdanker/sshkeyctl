@@ -9,6 +9,9 @@ Review local evidence of SSH key use and prepare a migration checklist. This ear
 | Platform | Choose |
 | --- | --- |
 | Linux x86-64 | Static musl archive ending in linux-x86_64.tar.gz |
+| Linux ARM64 (aarch64) | Static musl archive ending in linux-arm64.tar.gz |
+| Debian or Ubuntu ARM64 | arm64.deb |
+| Rocky Linux or Fedora ARM64 | aarch64.rpm |
 | Debian or Ubuntu x86-64 | amd64.deb |
 | Rocky Linux or Fedora x86-64 | x86_64.rpm |
 | macOS Apple Silicon | macos-arm64.tar.gz (unsigned) |
@@ -70,6 +73,6 @@ Run `cargo build --locked` followed by `python3 -m unittest discover tests -v`. 
 
 ## Release automation
 
-GitHub Actions and GitLab CI run Linux and native Apple Silicon tests before packaging. Push a version tag matching Cargo.toml (for example v0.1.0) to publish both archives, both packages and SHA256SUMS on that host. GitHub publishes a draft after all uploads finish. GitLab links its release to the generic package registry. Branch builds produce temporary CI artifacts only.
+GitHub Actions and GitLab CI run native Linux x86-64, Linux ARM64 and Apple Silicon tests before packaging. Push a version tag matching Cargo.toml (for example v0.1.1) to publish three archives, four packages and SHA256SUMS on that host. GitHub publishes a draft after all uploads finish. GitLab links its release to the generic package registry. Branch builds produce temporary CI artifacts only.
 
-For GitLab, mirror this repo including tags, enable the package registry and supply a Linux x86-64 Docker runner for untagged jobs and a native macOS shell runner tagged macos-arm64 with Xcode command line tools, Python 3, OpenSSH, rustup, stable Rust and rustfmt. Limit release tags and shell runners to trusted code. Open the project's Deploy → Releases page for downloads.
+For GitLab, mirror this repo including tags, enable the package registry and supply a Linux x86-64 Docker runner for untagged jobs, a Linux ARM64 Docker runner tagged linux-arm64 and a native macOS shell runner tagged macos-arm64 with Xcode command line tools, Python 3, OpenSSH, rustup, stable Rust and rustfmt. Limit release tags and shell runners to trusted code. Open the project's Deploy → Releases page for downloads.

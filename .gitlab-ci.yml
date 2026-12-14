@@ -21,6 +21,10 @@ stages: [test, package, release]
 test_linux:
   extends: [.linux, .tests]
 
+test_linux_arm64:
+  extends: [.linux, .tests]
+  tags: [linux-arm64]
+
 test_macos:
   extends: [.mac, .tests]
 
@@ -36,6 +40,10 @@ test_macos:
 package_linux:
   extends: [.linux, .package]
 
+package_linux_arm64:
+  extends: [.linux, .package]
+  tags: [linux-arm64]
+
 package_macos:
   extends: [.mac, .package]
 
@@ -44,7 +52,7 @@ publish_release:
   image: python:3.13-bookworm
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
-  dependencies: [package_linux, package_macos]
+  dependencies: [package_linux, package_linux_arm64, package_macos]
   script:
     - ci/checksums.sh "$CI_COMMIT_TAG"
     - python3 ci/gitlab_release.py

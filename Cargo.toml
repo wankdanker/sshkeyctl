@@ -1,6 +1,6 @@
 [package]
 name="sshkeyctl"
-version="0.1.0"
+version="0.1.1"
 edition="2021"
 [dependencies]
 clyops={git="https://github.com/wankdanker/clyops",rev="51e8039e1c470268f0085c42c28dbb11d7ab1025"}
