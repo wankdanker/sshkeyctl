@@ -13,7 +13,7 @@ class Inventory(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
+        self.root = pathlib.Path(temp.name).resolve()
         self.db = self.root / "state" / "inventory.json"
         self.ssh = self.root / ".ssh"
         self.ssh.mkdir()

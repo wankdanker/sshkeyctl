@@ -6,10 +6,50 @@ jobs:
   inventory:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
       - run: cargo build --locked
+      - run: cargo test --locked
       - run: python3 -m unittest discover tests -v
+
+  package:
+    needs: inventory
+    if: github.event_name == 'push'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm musl-tools
+      - run: ci/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sshkeyctl-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sshkeyctl-*
+          path: dist
+          merge-multiple: true
+      - run: ci/checksums.sh "$GITHUB_REF_NAME"
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "sshkeyctl $GITHUB_REF_NAME" --notes-file ci/notes.md dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
