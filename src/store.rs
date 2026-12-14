@@ -34,6 +34,8 @@ pub struct State {
     pub evidence: BTreeMap<String, (Claim, u64)>,
     pub scopes: BTreeMap<String, Vec<String>>,
     pub plans: BTreeMap<String, (String, String, Vec<Claim>)>,
+    #[serde(default)]
+    pub inspections: Vec<crate::review::Inspection>,
     pub events: Vec<(u64, String)>,
 }
 impl State {
@@ -63,6 +65,9 @@ impl State {
                 !ids.is_empty() && ids.iter().all(|i| self.evidence.contains_key(i)),
                 "invalid scope"
             )
+        }
+        for check in &self.inspections {
+            check.validate(self)?;
         }
         for (id, p) in &self.plans {
             ensure!(

@@ -43,7 +43,8 @@ class Inventory(unittest.TestCase):
         self.assertNotIn("secret-comment", self.db.read_text())
         self.assertNotIn("PRIVATE KEY", self.db.read_text())
         self.assertEqual(self.db.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(len(self.call("inventory gaps")), 1)
+        self.assertEqual(self.call("inventory gaps"), [])
+        self.assertEqual(self.call("inventory gaps --include-hosts")[0]["status"], "host_only")
         rows = self.call("inventory list")
         self.assertEqual(len(rows), 2)
         c = next(r for r in rows if r["alias"] == "sample")
@@ -90,7 +91,7 @@ class Inventory(unittest.TestCase):
 
     def test_contract(self):
         for path in ("discover local", "inventory list", "inventory gaps", "inventory summary",
-                     "key list", "scope create", "scope list", "rotation plan", "rotation status", "ssh-config preview", "export inventory"):
+                     "key list", "key generate", "inspect check", "scope create", "scope list", "rotation plan", "rotation status", "rotation list", "rotation resume", "inspect run", "inspect history", "ssh-config preview", "export inventory"):
             for opt in ("--help", "--help-json-schema", "--completion bash"):
                 out = subprocess.check_output([BIN, *path.split(), *opt.split()])
                 self.assertTrue(out)
@@ -99,6 +100,72 @@ class Inventory(unittest.TestCase):
         env = dict(os.environ, PATH=str(BIN.parent)+":"+os.environ["PATH"], HOME=str(self.root), XDG_DATA_HOME=str(self.root))
         subprocess.run([BIN,"discover","local","--save"], env=env,check=True,capture_output=True)
         out = subprocess.check_output(["mcp/sshkeyctl-summary"], env=env)
-        self.assertEqual(json.loads(out)["results"][0]["candidates"], 2)
+        self.assertEqual(json.loads(out)["results"][0]["candidates"], 1)
         self.assertNotIn(b"alice",out)
         self.assertNotEqual(subprocess.run(["mcp/sshkeyctl-summary","--inventory","bad"],env=env,capture_output=True).returncode,0)
+
+    def test_account_gaps(self):
+        config = self.ssh / "config"
+        config.write_text("Host db\nHost web\n User alice\nHost *\n User ops\n IdentityFile ~/.ssh/old\n")
+        self.call("discover local --save")
+        rows = self.call("inventory list")
+        self.assertEqual({r["alias"]: r["user"] for r in rows if r["key"]},
+                         {"db": "ops", "web": "alice"})
+        self.assertEqual(self.call("inventory gaps"), [])
+        self.assertEqual(self.call("inventory summary")[0]["host_only"], 1)
+        config.write_text("Host incomplete\n User alice\n")
+        self.call("discover local --save")
+        self.assertEqual(self.call("inventory gaps")[0]["reason"], "missing public key association")
+
+    def test_snapshot_review(self):
+        self.call("discover local --save")
+        c = next(r for r in self.call("inventory list") if r["key"])
+        old = c["key"]
+        new = next(r["fingerprint"] for r in self.call("key list") if r["fingerprint"] != old)
+        self.call(f"scope create --name audit --key {old} --ids {c['id']}")
+        plan = self.call(f"rotation plan --scope audit --old {old} --new {new}")[0]["plan"]
+        self.assertEqual(self.call("rotation list")[0]["plan"], plan)
+        f = self.root / "snapshot"
+        cmd = f"inspect run --plan {plan} --target {c['id']} --file {f}"
+        old_line = (self.ssh / "old.pub").read_text()
+        new_line = (self.ssh / "new.pub").read_text()
+        opt = 'restrict,command="echo never-store-this" '
+
+        def observe(text, expected):
+            f.write_text(text)
+            result = self.call(cmd)[0]
+            self.assertEqual(result["status"], expected)
+            self.assertFalse(result["removal_allowed"])
+            self.assertFalse(result["access_verified"])
+            self.assertEqual(f.read_text(), text)
+
+        f.write_text(opt + old_line + new_line)
+        result = self.call(f"inspect check --key {old} --file {f}")[0]
+        self.assertEqual([r["line"] for r in result["matches"]], [1])
+        self.assertTrue(result["matches"][0]["restricted"])
+        observe(new_line, "baseline_missing")
+        observe("cert-authority " + old_line, "blocked")
+        observe(opt + old_line, "reconcile_required")
+        observe(opt + old_line + new_line, "drifted")
+        observe(opt + old_line + opt + new_line, "both_present")
+        observe(opt + new_line, "replacement_only")
+        self.assertEqual(self.call(f"rotation resume --plan {plan}")[0]["status"], "replacement_only")
+        self.assertEqual(len(self.call(f"inspect history --plan {plan}")), 6)
+        self.call(cmd.replace(c["id"], "invalid"), True)
+        self.call(cmd.replace(str(f), str(self.ssh / "old")), True)
+        for secret in ("never-store-this", "secret-comment", "PRIVATE KEY"):
+            self.assertNotIn(secret, self.db.read_text())
+
+    def test_config_history(self):
+        config = self.ssh / "config"
+        config.write_text("Host db\n")
+        self.call("discover local --save")
+        snapshot = json.loads(self.db.read_text())
+        for record in snapshot["evidence"].values():
+            record[1] -= 60
+        self.db.write_text(json.dumps(snapshot))
+        config.write_text("Host db\n User operator\n IdentityFile ~/.ssh/old\n")
+        self.call("discover local --save")
+        self.assertEqual(self.call("inventory gaps"), [])
+        self.assertEqual(self.call("inventory summary")[0]["historical"], 1)
+        self.call("key generate --name ../bad", True)

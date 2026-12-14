@@ -20,7 +20,7 @@ pub fn token(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_:.-".contains(&b))
 }
-fn read(p: &Path) -> Result<String> {
+pub(crate) fn read(p: &Path) -> Result<String> {
     plain(p)?;
     let m = p.symlink_metadata()?;
     ensure!(m.is_file() && m.len() < 8_388_608, "unsupported source");
@@ -124,30 +124,48 @@ pub fn scan(dir: &Path, root: &str, import: &str, db: &mut State) -> Result<Vec<
     let config = dir.join("config");
     if config.try_exists()? {
         let text = read(&config)?;
-        let mut group = vec![];
+        // Collect only explicit aliases. Apply global and literal Host * options
+        // in file order, including defaults after an alias block.
+        let mut aliases = BTreeMap::new();
+        let mut defaults = Vec::new();
+        let mut options: BTreeMap<String, Vec<_>> = BTreeMap::new();
+        let mut global = true;
+        let mut active = Vec::new();
         for (i, v) in lines(&text) {
             let name = v[0].to_ascii_lowercase();
             if name == "host" || name == "match" {
-                for (e, n) in group.drain(..) {
-                    emit(e, "config", n)?
-                }
-                if name == "host" && !v[1..].iter().any(|x| x.starts_with('!')) {
-                    for a in v[1..].iter().filter(|x| token(x)) {
-                        group.push((
-                            Entry {
-                                alias: a.to_string(),
-                                ..Default::default()
-                            },
-                            i,
-                        ))
+                active.clear();
+                global = name == "host" && v[1..] == ["*"];
+                if name == "host" && !global && !v[1..].iter().any(|a| a.starts_with('!')) {
+                    for alias in v[1..].iter().filter(|a| token(a)) {
+                        let id = alias.to_ascii_lowercase();
+                        aliases.entry(id.clone()).or_insert((*alias, i));
+                        active.push(id);
                     }
                 }
                 continue;
             }
-            if v.len() != 2 {
+            if v.len() != 2 && name != "proxycommand" {
                 continue;
             }
-            for (e, _) in &mut group {
+            if global {
+                defaults.push((i, v));
+            } else {
+                for id in &active {
+                    options.entry(id.clone()).or_default().push((i, v.clone()));
+                }
+            }
+        }
+        for (id, (alias, n)) in aliases {
+            let mut e = Entry {
+                alias: alias.into(),
+                ..Default::default()
+            };
+            let mut directives = options.remove(&id).unwrap_or_default();
+            directives.extend(defaults.iter().cloned());
+            directives.sort_by_key(|d| d.0);
+            for (_, v) in directives {
+                let name = v[0].to_ascii_lowercase();
                 match name.as_str() {
                     "hostname" if e.host.is_empty() => e.host = v[1].into(),
                     "user" if e.user.is_empty() => e.user = v[1].into(),
@@ -158,8 +176,6 @@ pub fn scan(dir: &Path, root: &str, import: &str, db: &mut State) -> Result<Vec<
                     _ => (),
                 }
             }
-        }
-        for (e, n) in group {
             emit(e, "config", n)?
         }
     }
