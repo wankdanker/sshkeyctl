@@ -1,0 +1,3 @@
+#!/bin/sh
+export SSHKEYCTL_SUMMARY_ONLY=1
+exec sshkeyctl inventory summary "$@"

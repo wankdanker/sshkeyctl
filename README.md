@@ -1,0 +1,55 @@
+# sshkeyctl
+
+Review local evidence of SSH key use and prepare a migration checklist. This early Unix CLI works offline after installation. **No entry proves access.** It never connects to a server, changes an SSH configuration, or authorizes key removal.
+
+## Quick start
+
+Install Rust 1.90 or newer and Git. Clyops 0.14 is pinned to a Git revision in Cargo.toml.
+
+```sh
+cargo install --locked --path .
+sshkeyctl discover local                 # preview only
+sshkeyctl discover local --root ~/infra --save
+sshkeyctl key list
+sshkeyctl inventory list --format json
+sshkeyctl inventory gaps
+sshkeyctl export inventory --format csv
+```
+
+The default SSH directory is ~/.ssh. Supply --ssh-dir to inspect a fixture. The scanner reads regular *.pub files, simple concrete Host blocks in config and clear names from known_hosts. Public blobs are identified by OpenSSH SHA256 fingerprints. Comments are discarded. A matching filename suggests a key association. Host keys never become user identities. A config block contributes only its first IdentityFile. Wildcard defaults, includes, Match evaluation, hashed names, agent keys, shell history, CI and dynamic inventories are outside this release.
+
+An optional --root reads only hosts.ini, inventory.ini and .git/config directly under that directory. Use plain Ansible host lines with inline ansible_host, ansible_user, ansible_port and ansible_ssh_private_key_file. Git SSH URLs are service hints. Group inheritance, complex quoting and recursive discovery are unsupported. Use trusted local sources. Inputs are UTF-8 under 8 MiB. Parsing is deliberately partial and can miss or misinterpret OpenSSH syntax.
+
+Use --import with a JSON array or CSV with headers. For example
+
+```json
+[{"host":"db.example.test","alias":"db","user":"ops","port":22,"key":"~/.ssh/id_ed25519"}]
+```
+
+Use a known fingerprint or a path corresponding to a public file. Omitted ports default to 22. Missing users and unknown keys remain unresolved. A locator hashes the source path for privacy. Line numbers for imports are record numbers. Repeated discoveries refresh matching claims and retain older ones. Gaps include unresolved claims and evidence older than 90 days. Check inventory summary for aggregate coverage. Timestamps are Unix seconds. Reports can expose local names and routes, so keep exports private.
+
+## Review a proposed change
+
+Substitute the exact fingerprints and comma-separated evidence IDs from the reports.
+
+```sh
+sshkeyctl scope create --name personal --key "$OLD" --ids "$IDS"
+sshkeyctl scope list
+sshkeyctl rotation plan --scope personal --old "$OLD" --new "$NEW"
+sshkeyctl rotation status --plan "$PLAN" --format json
+sshkeyctl ssh-config preview --plan "$PLAN"
+```
+
+The plan snapshots the selected claims. Review authoritative sources, restrictions, recovery access and separate CI dependencies before any changes. Preview assumes the latest scanned directory corresponds to ~/.ssh, requires one safe filename per fingerprint and retains both keys. It cannot check effective OpenSSH settings or detect every conflict. Automatic verification, remote inspection, staging, approval, removal, recovery and config apply are unimplemented.
+
+## State and automation
+
+Default state lives in ~/.local/share/sshkeyctl/inventory.json (Linux honors XDG_DATA_HOME) or ~/Library/Application Support/sshkeyctl/inventory.json (macOS). Set --inventory to a file in a dedicated 0700 directory. Writers serialize through a sibling .lock and atomically replace the 0600 snapshot after syncing a .bak of the previous revision. Use a trusted filesystem with stable parent directories. Stop writers and preserve a damaged file before manually restoring a checked backup. Unknown schemas are rejected. There is no migration from earlier formats.
+
+Use --help, --help-json-schema and --completion bash on command leaves. JSON has schema_version, command, saved and results. CSV is available for export inventory. Exit codes are 0 for success, 1 for Clyops input errors and 4 for application errors.
+
+For local stdio MCP install clyops-mcp 0.14 and put the installed sshkeyctl on a trusted PATH. Run `clyops-mcp --root "$PWD/mcp"` from this checkout. Only the summary wrapper belongs in this directory. Its reduced Clyops command tree accepts no inventory override and returns counts only. Restrict the agent to this tool. Shell access independently gives access to the workstation.
+
+## Tests
+
+Run `cargo build --locked` followed by `python3 -m unittest discover tests -v`. Tests use ssh-keygen and temporary directories. No real hosts or workstation keys are required.
