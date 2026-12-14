@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 version=$(sed -n 's/^version="\(.*\)"$/\1/p' Cargo.toml)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 case "$(uname -sm)" in
   'Linux x86_64') target=x86_64-unknown-linux-musl; platform=linux-x86_64 ;;
   'Darwin arm64') target=aarch64-apple-darwin; platform=macos-arm64 ;;

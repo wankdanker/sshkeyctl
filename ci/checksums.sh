@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 version=$(sed -n 's/^version="\(.*\)"$/\1/p' Cargo.toml)
-[[ "$1" == "v$version" ]]
+[[ "$1" == "v$version" ]] || exit 1
 cd dist
 if command -v sha256sum >/dev/null; then hash=(sha256sum); else hash=(shasum -a 256); fi
 "${hash[@]}" "sshkeyctl-$version-linux-x86_64.tar.gz" \
