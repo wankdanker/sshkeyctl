@@ -2,6 +2,20 @@
 
 Review local evidence of SSH key use and prepare a migration checklist. This early Unix CLI works offline after installation. **No entry proves access.** It never connects to a server, changes an SSH configuration, or authorizes key removal.
 
+## Downloads
+
+[Latest release and checksums](https://github.com/wankdanker/sshkeyctl/releases/latest) · [All versions](https://github.com/wankdanker/sshkeyctl/releases)
+
+| Platform | Choose |
+| --- | --- |
+| Linux x86-64 | Static musl archive ending in linux-x86_64.tar.gz |
+| Debian or Ubuntu x86-64 | amd64.deb |
+| Rocky Linux or Fedora x86-64 | x86_64.rpm |
+| macOS Apple Silicon | macos-arm64.tar.gz (unsigned) |
+
+Download SHA256SUMS with your file. Run `sha256sum --ignore-missing -c SHA256SUMS` on Linux or `shasum -a 256 filename` on macOS and compare the digest. Extract the archive and run `./sshkeyctl --help`, or install the local package with apt or dnf. Windows users can try the Linux build inside x86-64 WSL with inventory data in the Linux filesystem.
+
+
 ## Quick start
 
 Install Rust 1.90 or newer and Git. Clyops 0.14 is pinned to a Git revision in Cargo.toml.
@@ -53,3 +67,9 @@ For local stdio MCP install clyops-mcp 0.14 and put the installed sshkeyctl on a
 ## Tests
 
 Run `cargo build --locked` followed by `python3 -m unittest discover tests -v`. Tests use ssh-keygen and temporary directories. No real hosts or workstation keys are required.
+
+## Release automation
+
+GitHub Actions and GitLab CI run Linux and native Apple Silicon tests before packaging. Push a version tag matching Cargo.toml (for example v0.1.0) to publish both archives, both packages and SHA256SUMS on that host. GitHub publishes a draft after all uploads finish. GitLab links its release to the generic package registry. Branch builds produce temporary CI artifacts only.
+
+For GitLab, mirror this repo including tags, enable the package registry and supply a Linux x86-64 Docker runner for untagged jobs and a native macOS shell runner tagged macos-arm64 with Xcode command line tools, Python 3, OpenSSH, rustup, stable Rust and rustfmt. Limit release tags and shell runners to trusted code. Open the project's Deploy → Releases page for downloads.

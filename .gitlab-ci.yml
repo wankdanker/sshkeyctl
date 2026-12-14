@@ -1,0 +1,50 @@
+stages: [test, package, release]
+
+.linux:
+  image: rust:1-bookworm
+  before_script:
+    - apt-get update
+    - apt-get install -y python3 openssh-client rpm musl-tools
+    - rustup component add rustfmt
+
+.mac:
+  tags: [macos-arm64]
+
+.tests:
+  stage: test
+  script:
+    - cargo fmt --check
+    - cargo build --locked
+    - cargo test --locked
+    - python3 -m unittest discover tests -v
+
+test_linux:
+  extends: [.linux, .tests]
+
+test_macos:
+  extends: [.mac, .tests]
+
+.package:
+  stage: package
+  script:
+    - ci/package.sh
+  artifacts:
+    name: "$CI_JOB_NAME-$CI_COMMIT_SHORT_SHA"
+    paths: [dist/]
+    expire_in: 14 days
+
+package_linux:
+  extends: [.linux, .package]
+
+package_macos:
+  extends: [.mac, .package]
+
+publish_release:
+  stage: release
+  image: python:3.13-bookworm
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+  dependencies: [package_linux, package_macos]
+  script:
+    - ci/checksums.sh "$CI_COMMIT_TAG"
+    - python3 ci/gitlab_release.py
